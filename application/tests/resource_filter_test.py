@@ -148,6 +148,91 @@ class TestStandardsFilter(unittest.TestCase):
                 resp = client.get("/rest/v1/standards?all=true")
                 self.assertEqual(sorted(json.loads(resp.data)), FULL)
 
+    # --- /rest/v1/ga_standards tests (Issue #1083) ---
+    @patch("application.cmd.cre_main.resource_name_ga_eligible_in_db")
+    @patch.object(db.Node_collection, "standards")
+    def test_ga_standards_logged_in_with_selection_filters(
+        self, standards_mock: Any, ga_eligible_mock: Any
+    ) -> None:
+        standards_mock.return_value = list(STANDARDS)
+        ga_eligible_mock.return_value = True
+        self._seed_selection(["ASVS", "CWE"])
+        with patch.dict(os.environ, self._enabled()):
+            with self.app.test_client() as client:
+                self._login(client)
+                resp = client.get("/rest/v1/ga_standards")
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(
+                    sorted(json.loads(resp.data)),
+                    sorted(["ASVS", "CWE", OPENCRE_STANDARD_NAME]),
+                )
+
+    @patch("application.cmd.cre_main.resource_name_ga_eligible_in_db")
+    @patch.object(db.Node_collection, "standards")
+    def test_ga_standards_keeps_ga_eligibility_gating(
+        self, standards_mock: Any, ga_eligible_mock: Any
+    ) -> None:
+        standards_mock.return_value = list(STANDARDS)
+        # Only ASVS and SAMM are GA eligible; CWE and ZAP are not.
+        ga_eligible_mock.side_effect = lambda db, name: name in ["ASVS", "SAMM"]
+        # User selected both ASVS and CWE
+        self._seed_selection(["ASVS", "CWE"])
+        with patch.dict(os.environ, self._enabled()):
+            with self.app.test_client() as client:
+                self._login(client)
+                resp = client.get("/rest/v1/ga_standards")
+                self.assertEqual(resp.status_code, 200)
+                # CWE was in user selection but is not GA eligible, so only ASVS + OPENCRE are returned
+                self.assertEqual(
+                    sorted(json.loads(resp.data)),
+                    sorted(["ASVS", OPENCRE_STANDARD_NAME]),
+                )
+
+    @patch("application.cmd.cre_main.resource_name_ga_eligible_in_db")
+    @patch.object(db.Node_collection, "standards")
+    def test_ga_standards_all_true_bypasses_filter(
+        self, standards_mock: Any, ga_eligible_mock: Any
+    ) -> None:
+        standards_mock.return_value = list(STANDARDS)
+        ga_eligible_mock.return_value = True
+        self._seed_selection(["ASVS", "CWE"])
+        with patch.dict(os.environ, self._enabled()):
+            with self.app.test_client() as client:
+                self._login(client)
+                resp = client.get("/rest/v1/ga_standards?all=true")
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(sorted(json.loads(resp.data)), FULL)
+
+    @patch("application.cmd.cre_main.resource_name_ga_eligible_in_db")
+    @patch.object(db.Node_collection, "standards")
+    def test_ga_standards_anonymous_returns_full_eligible(
+        self, standards_mock: Any, ga_eligible_mock: Any
+    ) -> None:
+        standards_mock.return_value = list(STANDARDS)
+        ga_eligible_mock.return_value = True
+        with patch.dict(os.environ, self._enabled()):
+            with self.app.test_client() as client:
+                resp = client.get("/rest/v1/ga_standards")
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(sorted(json.loads(resp.data)), FULL)
+
+    @patch("application.cmd.cre_main.resource_name_ga_eligible_in_db")
+    @patch.object(db.Node_collection, "standards")
+    def test_ga_standards_flags_off_returns_full_eligible(
+        self, standards_mock: Any, ga_eligible_mock: Any
+    ) -> None:
+        standards_mock.return_value = list(STANDARDS)
+        ga_eligible_mock.return_value = True
+        self._seed_selection(["ASVS", "CWE"])
+        env = {"CRE_ENABLE_MYOPENCRE": "1", "INSECURE_REQUESTS": "1"}
+        with patch.dict(os.environ, env):
+            os.environ.pop("CRE_ENABLE_LOGIN", None)
+            with self.app.test_client() as client:
+                self._login(client)
+                resp = client.get("/rest/v1/ga_standards")
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(sorted(json.loads(resp.data)), FULL)
+
 
 if __name__ == "__main__":
     unittest.main()

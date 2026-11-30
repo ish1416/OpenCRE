@@ -592,6 +592,7 @@ def ga_standards() -> Any:
         if s == OPENCRE_STANDARD_NAME
         or cre_main.resource_name_ga_eligible_in_db(database, s)
     ]
+    eligible = apply_user_resource_filter(database, eligible)
     return sorted(eligible)
 
 
